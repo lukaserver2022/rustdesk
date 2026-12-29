@@ -71,6 +71,7 @@ jobs:
         with:
           toolchain: ${{ env.BRIDGE_RUST_VERSION }}
           targets: x86_64-unknown-linux-gnu
+          components: "rustfmt"
 
       - name: Cache cargo registry and binaries
         if: steps.bridge-cache.outputs.cache-hit != 'true'
