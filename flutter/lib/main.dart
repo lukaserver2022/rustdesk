@@ -175,7 +175,25 @@ void runMainApp(bool startService) async {
     windowManager.setTitle(getWindowName());
     // Do not use `windowManager.setResizable()` here.
     setResizable(!bind.isIncomingOnly());
+    if (isMacOS) {
+      unawaited(_maybeAutoInstallMacDaemon());
+    }
   });
+}
+
+const String _kLocalOptionAutoInstallDaemon = 'luka-auto-install-daemon-tried';
+
+Future<void> _maybeAutoInstallMacDaemon() async {
+  if (!isMacOS || !isDesktop || desktopType != DesktopType.main) return;
+  if (!bind.mainIsInstalled()) return;
+  if (bind.isOutgoingOnly()) return;
+  if (mainGetBoolOptionSync(kOptionStopService)) return;
+  if (bind.mainIsInstalledDaemon(prompt: false)) return;
+  if (bind.mainGetLocalOption(key: _kLocalOptionAutoInstallDaemon) == 'Y') {
+    return;
+  }
+  await bind.mainSetLocalOption(key: _kLocalOptionAutoInstallDaemon, value: 'Y');
+  bind.mainIsInstalledDaemon(prompt: true);
 }
 
 void runMobileApp() async {
@@ -455,10 +473,38 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     };
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _updateOrientation());
+    if (isDesktop && desktopType == DesktopType.main) {
+      HardwareKeyboard.instance.addHandler(_handleMainWindowKeyEvent);
+      _mainWindowShortcutRegistered = true;
+    }
+  }
+
+  bool _mainWindowShortcutRegistered = false;
+
+  bool _handleMainWindowKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (event.logicalKey != LogicalKeyboardKey.keyW) return false;
+    final keyboard = HardwareKeyboard.instance;
+    final modifierOk = isMacOS
+        ? (keyboard.isMetaPressed &&
+            !keyboard.isControlPressed &&
+            !keyboard.isAltPressed &&
+            !keyboard.isShiftPressed)
+        : (keyboard.isControlPressed &&
+            !keyboard.isMetaPressed &&
+            !keyboard.isAltPressed &&
+            !keyboard.isShiftPressed);
+    if (!modifierOk) return false;
+    unawaited(windowManager.close());
+    return true;
   }
 
   @override
   void dispose() {
+    if (_mainWindowShortcutRegistered) {
+      HardwareKeyboard.instance.removeHandler(_handleMainWindowKeyEvent);
+      _mainWindowShortcutRegistered = false;
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
