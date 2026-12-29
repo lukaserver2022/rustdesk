@@ -32,3 +32,11 @@ the conflicts, and push.
 
 See the upstream CI (`.github/workflows/flutter-build.yml`) for the toolchain
 versions (macOS arm64: Rust 1.81, Flutter 3.44.9, vcpkg libvpx/libyuv/opus/aom).
+
+## Building
+
+Workflow `.github/workflows/build-macos-fork.yml` builds the unsigned macOS
+arm64 DMG on GitHub Actions (`workflow_dispatch`, and on every push to `luka`).
+Download the artifact `rustdesk-fork-macos-aarch64` from the run. No signing
+secrets are used: the app is unsigned, so macOS will ask to re-authorize TCC
+permissions (Screen Recording, Input Monitoring, etc.) on first run.
