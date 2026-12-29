@@ -21,10 +21,18 @@ if [ "$(uname -s)" != "Darwin" ]; then echo "Somente macOS." >&2; exit 1; fi
 if [ "$(uname -m)" != "arm64" ]; then echo "Este build e arm64 (Apple Silicon); arquitetura atual: $(uname -m)." >&2; exit 1; fi
 if [ "$(id -u)" -eq 0 ]; then echo "Rode como o seu usuario normal, sem sudo." >&2; exit 1; fi
 
-say "==> Senha de administrador"
-sudo -v
-
 mkdir -p "$AGENTS" "$TOOLS"
+TMPD="$(mktemp -d)"
+trap 'hdiutil detach "$TMPD/mnt" >/dev/null 2>&1 || true; rm -rf "$TMPD"' EXIT
+
+admin_sh() {
+  local cmd="$1"
+  osascript - "$cmd" <<'OSA'
+on run argv
+  do shell script (item 1 of argv) with prompt "RustDesk setup" with administrator privileges
+end run
+OSA
+}
 
 say "==> Parando RustDesk e removendo helper antigo"
 launchctl bootout "$GUI_DOMAIN/com.carriez.RustDesk_server" 2>/dev/null || true
@@ -39,8 +47,6 @@ if defaults read com.carriez.rustdesk NSUserKeyEquivalents 2>/dev/null | grep -q
 fi
 
 say "==> Baixando RustDesk fork luka1"
-TMPD="$(mktemp -d)"
-trap 'hdiutil detach "$TMPD/mnt" >/dev/null 2>&1 || true; rm -rf "$TMPD"' EXIT
 curl -fL --retry 3 --connect-timeout 15 -o "$TMPD/rustdesk.dmg" "$RELEASE_URL"
 echo "$DMG_SHA256  $TMPD/rustdesk.dmg" | shasum -a 256 -c -
 
@@ -51,12 +57,10 @@ cp -R "$TMPD/mnt/RustDesk.app" /Applications/
 xattr -dr com.apple.quarantine "$RD_APP" 2>/dev/null || true
 codesign --verify --deep --strict "$RD_APP"
 hdiutil detach "$TMPD/mnt" >/dev/null 2>&1 || true
-rm -rf "$TMPD"
-trap - EXIT
 say "    app instalado e assinatura verificada"
 
 say "==> Instalando servico de sistema (background + barra de menus)"
-sudo tee /Library/LaunchDaemons/com.carriez.RustDesk_service.plist >/dev/null <<'PLIST'
+cat > "$TMPD/daemon.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -86,8 +90,7 @@ sudo tee /Library/LaunchDaemons/com.carriez.RustDesk_service.plist >/dev/null <<
     </dict>
 </plist>
 PLIST
-
-sudo tee /Library/LaunchAgents/com.carriez.RustDesk_server.plist >/dev/null <<'PLIST'
+cat > "$TMPD/agent.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -127,15 +130,10 @@ sudo tee /Library/LaunchAgents/com.carriez.RustDesk_server.plist >/dev/null <<'P
 </plist>
 PLIST
 
-sudo chown root:wheel /Library/LaunchDaemons/com.carriez.RustDesk_service.plist /Library/LaunchAgents/com.carriez.RustDesk_server.plist
+admin_sh "install -o root -g wheel -m 644 '$TMPD/daemon.plist' /Library/LaunchDaemons/com.carriez.RustDesk_service.plist && install -o root -g wheel -m 644 '$TMPD/agent.plist' /Library/LaunchAgents/com.carriez.RustDesk_server.plist"
 
 if [ ! -f "$PREFS/RustDesk2.toml" ]; then
   say "==> Inicializando configuracao do RustDesk"
-  sudo launchctl bootout system/com.carriez.RustDesk_service 2>/dev/null || true
-  sudo launchctl bootstrap system /Library/LaunchDaemons/com.carriez.RustDesk_service.plist 2>/dev/null || \
-    sudo launchctl load -w /Library/LaunchDaemons/com.carriez.RustDesk_service.plist
-  launchctl bootstrap "$GUI_DOMAIN" /Library/LaunchAgents/com.carriez.RustDesk_server.plist 2>/dev/null || \
-    launchctl load -w /Library/LaunchAgents/com.carriez.RustDesk_server.plist
   open -a "$RD_APP"
   for _ in $(seq 1 30); do
     if [ -f "$PREFS/RustDesk2.toml" ]; then break; fi
@@ -175,16 +173,8 @@ say "==> Configurando servidor $SERVER_HOST"
 set_toml_option "$PREFS/RustDesk2.toml" "custom-rendezvous-server" "$SERVER_HOST"
 set_toml_option "$PREFS/RustDesk2.toml" "key" "$SERVER_KEY"
 
-sudo mkdir -p /var/root/Library/Preferences/com.carriez.RustDesk
-for f in RustDesk.toml RustDesk2.toml; do
-  if [ -f "$PREFS/$f" ]; then
-    sudo cp "$PREFS/$f" /var/root/Library/Preferences/com.carriez.RustDesk/
-  fi
-done
+admin_sh "mkdir -p /var/root/Library/Preferences/com.carriez.RustDesk; for f in RustDesk.toml RustDesk2.toml; do if [ -f $PREFS/\$f ]; then cp $PREFS/\$f /var/root/Library/Preferences/com.carriez.RustDesk/; fi; done; launchctl bootout system/com.carriez.RustDesk_service 2>/dev/null || true; launchctl bootstrap system /Library/LaunchDaemons/com.carriez.RustDesk_service.plist 2>/dev/null || launchctl load -w /Library/LaunchDaemons/com.carriez.RustDesk_service.plist"
 
-sudo launchctl bootout system/com.carriez.RustDesk_service 2>/dev/null || true
-sudo launchctl bootstrap system /Library/LaunchDaemons/com.carriez.RustDesk_service.plist 2>/dev/null || \
-  sudo launchctl load -w /Library/LaunchDaemons/com.carriez.RustDesk_service.plist
 launchctl bootout "$GUI_DOMAIN/com.carriez.RustDesk_server" 2>/dev/null || true
 launchctl bootstrap "$GUI_DOMAIN" /Library/LaunchAgents/com.carriez.RustDesk_server.plist 2>/dev/null || \
   launchctl load -w /Library/LaunchAgents/com.carriez.RustDesk_server.plist
