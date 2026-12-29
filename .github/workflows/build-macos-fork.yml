@@ -229,6 +229,11 @@ jobs:
           echo "MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}" >> "$GITHUB_ENV"
           ./build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit
 
+      - name: Ad-hoc sign app bundle
+        run: |
+          codesign --force --deep --sign - ./flutter/build/macos/Build/Products/Release/RustDesk.app
+          codesign --verify --deep --strict ./flutter/build/macos/Build/Products/Release/RustDesk.app
+
       - name: Create unsigned dmg
         run: |
           CREATE_DMG="$(command -v create-dmg)"
