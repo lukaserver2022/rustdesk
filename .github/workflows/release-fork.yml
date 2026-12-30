@@ -41,21 +41,25 @@ jobs:
       - name: Compute next tag
         id: tag
         run: |
-          VERSION="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
-          if [ -z "$VERSION" ]; then
+          higher() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }
+          UPSTREAM_VERSION="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
+          if [ -z "$UPSTREAM_VERSION" ]; then
             echo "::error::Could not read version from Cargo.toml"
             exit 1
           fi
-          MAX=0
-          for t in $(git tag -l "v${VERSION}-luka*"); do
-            num="${t##*-luka}"
-            case "$num" in ''|*[!0-9]*) continue ;; esac
-            if [ "$num" -gt "$MAX" ]; then MAX="$num"; fi
+          BASE="$UPSTREAM_VERSION"
+          for t in $(git tag -l 'v*-luka'); do
+            v="${t#v}"
+            v="${v%-luka}"
+            case "$v" in ''|*[!0-9.]*|*.*.*.*) continue ;; esac
+            if higher "$v" "$BASE"; then BASE="$v"; fi
           done
-          TAG="v${VERSION}-luka$((MAX + 1))"
+          IFS=. read -r MAJ MIN PAT <<< "$BASE"
+          VERSION="${MAJ}.${MIN}.$((PAT + 1))"
+          TAG="v${VERSION}-luka"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Releasing $TAG (upstream version $VERSION, previous luka$MAX)"
+          echo "Releasing $TAG (upstream $UPSTREAM_VERSION, base $BASE)"
 
       - name: Push luka and release tag
         env:

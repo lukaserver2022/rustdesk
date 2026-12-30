@@ -48,19 +48,21 @@ after an update. Without the secrets the workflow falls back to ad-hoc signing.
 queued on capacity. The free plan includes 250 macOS M2 minutes per month and a
 120-minute build limit.
 
-The workflow triggers on tags matching `v*` (for example `v1.5.5-luka2`) and
-publishes `rustdesk-1.5.5-aarch64.dmg` to a GitHub Release for that tag. To cut
-a release:
+The workflow triggers on tags matching `v*-luka` (for example `v1.5.6-luka`)
+and publishes `rustdesk-1.5.6-aarch64.dmg` to a GitHub Release for that tag.
+Tags end in `-luka` with no counter: each release bumps the patch version of
+the newest of upstream `Cargo.toml` and existing `v*-luka` tags. During the tag
+build, `scripts/build-macos-fork.sh` overrides `Cargo.toml`, `Cargo.lock` and
+`flutter/pubspec.yaml` in the checkout only (not committed). To cut a release,
+run the **Release fork** workflow (or tag manually):
 
 ```bash
-git tag v1.5.5-luka2
-git push origin v1.5.5-luka2
+git tag v1.5.6-luka
+git push origin v1.5.6-luka
 ```
 
 Install link: `https://github.com/lbrsilva/rustdesk/releases/latest` (or
-`.../releases/download/v1.5.5-luka2/rustdesk-1.5.5-aarch64.dmg`). Bump
-`VERSION` in `codemagic.yaml` (and in `.github/workflows/build-macos-fork.yml`)
-when the RustDesk version changes.
+`.../releases/download/v1.5.6-luka/rustdesk-1.5.6-aarch64.dmg`).
 
 Setup: sign in at https://codemagic.io with GitHub, add `lbrsilva/rustdesk` and
 select the `codemagic.yaml` configuration, then add these secure environment
@@ -83,7 +85,7 @@ Each tag build derives the version from the tag, embeds `RustDeskForkTag` in
 ## Auto updater
 
 `scripts/macos-updater/rustdesk-fork-updater.sh` checks
-`/releases/latest` on GitHub for a newer `vX.Y.Z-lukaN` tag, downloads the
+`/releases/latest` on GitHub for a newer `vX.Y.Z-luka` tag, downloads the
 `rustdesk-<version>-aarch64.dmg`, verifies the GitHub asset sha256 and the
 `RustDesk Fork Signer` certificate fingerprint
 (`E2:F5:78:6A:84:6D:6D:67:13:7A:71:B7:86:CC:EE:7D:86:00:78:2C:FD:96:12:8F:22:FA:4E:70:43:CA:FD:D9`),
@@ -107,6 +109,6 @@ app can never overwrite the fork build. Uninstall the agent with
 
 The **Release fork** workflow (`.github/workflows/release-fork.yml`, manual
 `workflow_dispatch`) rebases `luka` onto `rustdesk/master`, reads the upstream
-version from `Cargo.toml` and pushes the next `vX.Y.Z-lukaN` tag, which triggers
+version from `Cargo.toml` and pushes the next `vX.Y.(Z+1)-luka` tag, which triggers
 Codemagic and the GitHub Release. It requires a `RELEASE_TOKEN` repository
 secret (fine-grained PAT with Contents read/write).

@@ -36,16 +36,16 @@ die() {
 
 tag_key() {
   local t="$1"
-  [[ "$t" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)-luka([0-9]+)$ ]] || return 1
-  printf '%s %s %s %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
+  [[ "$t" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)-luka$ ]] || return 1
+  printf '%s %s %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
 }
 
 is_newer() {
   local candidate installed
   candidate="$(tag_key "$1" 2>/dev/null)" || return 1
-  installed="$(tag_key "$2" 2>/dev/null)" || installed="0 0 0 0"
+  installed="$(tag_key "$2" 2>/dev/null)" || installed="0 0 0"
   local i x y
-  for i in 1 2 3 4; do
+  for i in 1 2 3; do
     x="$(printf '%s' "$candidate" | cut -d' ' -f"$i")"
     y="$(printf '%s' "$installed" | cut -d' ' -f"$i")"
     if [ "$x" -gt "$y" ]; then return 0; fi
@@ -62,7 +62,7 @@ read_installed_tag() {
     if [ -z "$tag" ]; then
       local ver
       ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null || true)"
-      [ -n "$ver" ] && tag="v${ver}-luka0"
+      [ -n "$ver" ] && tag="v${ver}-luka"
     fi
   fi
   if [ -z "$tag" ] && [ -f "$INSTALLED_TAG_FILE" ]; then

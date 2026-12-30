@@ -110,6 +110,13 @@ fi
 "$VCPKG_ROOT/vcpkg" install --x-install-root="$VCPKG_ROOT/installed"
 
 log "Building RustDesk"
+CARGO_VERSION="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
+if [ -n "$CARGO_VERSION" ] && [ "$CARGO_VERSION" != "$VERSION" ]; then
+  log "Overriding app version: $CARGO_VERSION -> $VERSION"
+  perl -0pi -e 's/^version\s*=\s*"[^"]*"/version = "'"$VERSION"'"/m' Cargo.toml
+  perl -0pi -e 's/(name = "rustdesk"\nversion = )"[^"]*"/$1"'"$VERSION"'"/' Cargo.lock
+  perl -0pi -e 's/^version:\s*[0-9]+\.[0-9]+\.[0-9]+/version: '"$VERSION"'/m' flutter/pubspec.yaml
+fi
 sed -i -e "s/MACOSX_DEPLOYMENT_TARGET\=[0-9]*.[0-9]*/MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}/" build.py || true
 sed -i -e "s/platform :osx, '.*'/platform :osx, '${MIN_MACOS_VERSION}'/" flutter/macos/Podfile || true
 sed -i -e "s/osx_minimum_system_version = \"[0-9]*.[0-9]*\"/osx_minimum_system_version = \"${MIN_MACOS_VERSION}\"/" Cargo.toml || true
