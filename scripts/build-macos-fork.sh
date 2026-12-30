@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Builds and signs the macOS arm64 RustDesk fork DMG.
+# Mirrors the build-macos-arm64 job in .github/workflows/build-macos-fork.yml.
+set -euo pipefail
+
+VERSION="${VERSION:-1.5.5}"
+MAC_RUST_VERSION="${MAC_RUST_VERSION:-1.81}"
+FLUTTER_VERSION="${FLUTTER_MACOS_ARM_VERSION:-3.44.9}"
+VCPKG_COMMIT_ID="${VCPKG_COMMIT_ID:-9e593bb18ea69cc5095e012465dcd675a822ed0d}"
+BRIDGE_RUST_VERSION="${BRIDGE_RUST_VERSION:-1.75}"
+BRIDGE_CODEGEN_VERSION="${BRIDGE_CODEGEN_VERSION:-1.80.1}"
+BRIDGE_CARGO_EXPAND_VERSION="${BRIDGE_CARGO_EXPAND_VERSION:-1.0.95}"
+MIN_MACOS_VERSION="${MIN_MACOS_VERSION:-12.3}"
+SIGN_IDENTITY="${SIGN_IDENTITY:-RustDesk Fork Signer}"
+APP="flutter/build/macos/Build/Products/Release/RustDesk.app"
+FLUTTER_DIR="${FLUTTER_DIR:-$HOME/flutter}"
+VCPKG_DIR="${VCPKG_DIR:-$HOME/vcpkg}"
+DMG="rustdesk-${VERSION}-aarch64.dmg"
+
+export HOMEBREW_NO_AUTO_UPDATE=1
+export HOMEBREW_NO_INSTALL_CLEANUP=1
+
+log() { printf '\n==> %s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+run_root() {
+  if sudo -n true 2>/dev/null; then
+    sudo "$@"
+  else
+    printf '%s\n' "${SUDO_PASSWORD:-admin}" | sudo -S -p '' "$@"
+  fi
+}
+
+[ "$(uname -s)" = "Darwin" ] || die "macOS only"
+[ "$(uname -m)" = "arm64" ] || die "arm64 only"
+cd "$(git rev-parse --show-toplevel)"
+
+log "Installing build tools"
+brew install create-dmg pkg-config gnu-sed cmake ninja
+if ! command -v pod >/dev/null 2>&1; then
+  brew install cocoapods
+fi
+export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+
+NASM_DIR="$HOME/.cache/rustdesk-build/nasm-2.16.03"
+if [ ! -x "$NASM_DIR/nasm" ]; then
+  log "Installing NASM 2.16.03"
+  mkdir -p "$(dirname "$NASM_DIR")"
+  curl -fsSL -o "$HOME/.cache/rustdesk-build/nasm-2.16.03-macosx.zip" \
+    https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
+  echo "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75  $HOME/.cache/rustdesk-build/nasm-2.16.03-macosx.zip" | shasum -a 256 -c -
+  unzip -oq "$HOME/.cache/rustdesk-build/nasm-2.16.03-macosx.zip" -d "$HOME/.cache/rustdesk-build"
+fi
+export PATH="$NASM_DIR:$PATH"
+nasm --version
+
+log "Installing Flutter $FLUTTER_VERSION"
+if [ ! -x "$FLUTTER_DIR/bin/flutter" ]; then
+  git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$FLUTTER_DIR"
+fi
+export PATH="$FLUTTER_DIR/bin:$PATH"
+flutter config --no-enable-swift-package-manager
+sed -i -e 's/_setFramesEnabledState(false);/\/\/_setFramesEnabledState(false);/g' \
+  "$FLUTTER_DIR/packages/flutter/lib/src/scheduler/binding.dart"
+
+log "Checking out submodules and patching sources for Flutter 3.44"
+git submodule update --init --recursive
+bash .github/patches/apply_flutter_3.44_source_patches.sh
+(cd flutter && flutter pub get --enforce-lockfile)
+
+log "Installing Rust $MAC_RUST_VERSION"
+if [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "$MAC_RUST_VERSION" --profile minimal
+fi
+export PATH="$HOME/.cargo/bin:$PATH"
+rustup toolchain install "$MAC_RUST_VERSION" --profile minimal --target aarch64-apple-darwin --component rustfmt
+rustup default "$MAC_RUST_VERSION"
+
+log "Generating flutter-rust bridge"
+rustup toolchain install "$BRIDGE_RUST_VERSION" --profile minimal --component rustfmt
+cargo +"$BRIDGE_RUST_VERSION" install cargo-expand --version "$BRIDGE_CARGO_EXPAND_VERSION" --locked
+cargo +"$BRIDGE_RUST_VERSION" install flutter_rust_bridge_codegen --version "$BRIDGE_CODEGEN_VERSION" --features uuid --locked
+"$HOME/.cargo/bin/flutter_rust_bridge_codegen" \
+  --rust-input ./src/flutter_ffi.rs \
+  --dart-output ./flutter/lib/generated_bridge.dart \
+  --c-output ./flutter/macos/Runner/bridge_generated.h
+cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h
+
+log "Installing vcpkg dependencies"
+export VCPKG_ROOT="$VCPKG_DIR"
+if [ ! -d "$VCPKG_ROOT/.git" ]; then
+  git clone https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+fi
+git -C "$VCPKG_ROOT" checkout "$VCPKG_COMMIT_ID"
+if [ ! -x "$VCPKG_ROOT/vcpkg" ]; then
+  "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+fi
+"$VCPKG_ROOT/vcpkg" install --x-install-root="$VCPKG_ROOT/installed"
+
+log "Building RustDesk"
+sed -i -e "s/MACOSX_DEPLOYMENT_TARGET\=[0-9]*.[0-9]*/MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}/" build.py || true
+sed -i -e "s/platform :osx, '.*'/platform :osx, '${MIN_MACOS_VERSION}'/" flutter/macos/Podfile || true
+sed -i -e "s/osx_minimum_system_version = \"[0-9]*.[0-9]*\"/osx_minimum_system_version = \"${MIN_MACOS_VERSION}\"/" Cargo.toml || true
+sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_VERSION};/" flutter/macos/Runner.xcodeproj/project.pbxproj || true
+export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS_VERSION"
+./build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit
+
+log "Signing app bundle"
+if [ -z "${MACOS_SIGNING_P12:-}" ]; then
+  echo "MACOS_SIGNING_P12 not set; signing ad-hoc"
+  codesign --force --deep --sign - "$APP"
+else
+  [ -n "${MACOS_SIGNING_P12_PASSWORD:-}" ] || die "MACOS_SIGNING_P12_PASSWORD not set"
+  WORK_DIR="$(mktemp -d)"
+  KEYCHAIN="$WORK_DIR/signing.keychain-db"
+  KC_PASS="$(openssl rand -hex 24)"
+  printf '%s' "$MACOS_SIGNING_P12" | openssl base64 -d -A -out "$WORK_DIR/signing.p12"
+  security create-keychain -p "$KC_PASS" "$KEYCHAIN"
+  security set-keychain-settings -lut 21600 "$KEYCHAIN"
+  security unlock-keychain -p "$KC_PASS" "$KEYCHAIN"
+  security import "$WORK_DIR/signing.p12" -k "$KEYCHAIN" -P "$MACOS_SIGNING_P12_PASSWORD" -T /usr/bin/codesign -A
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KEYCHAIN" >/dev/null
+  openssl pkcs12 -in "$WORK_DIR/signing.p12" -clcerts -nokeys -passin "pass:$MACOS_SIGNING_P12_PASSWORD" -out "$WORK_DIR/cert.pem"
+  run_root security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$WORK_DIR/cert.pem"
+  security find-identity -v -p codesigning "$KEYCHAIN"
+  rm -f "$WORK_DIR/signing.p12" "$WORK_DIR/cert.pem"
+  codesign --force --deep --sign "$SIGN_IDENTITY" --keychain "$KEYCHAIN" "$APP"
+fi
+codesign --verify --deep --strict "$APP"
+codesign -d -r - "$APP"
+
+log "Creating $DMG"
+CREATE_DMG="$(command -v create-dmg)"
+if readlink -f "$CREATE_DMG" >/dev/null 2>&1; then
+  CREATE_DMG="$(readlink -f "$CREATE_DMG")"
+fi
+sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG" || true
+rm -f "$DMG"
+create-dmg --icon "RustDesk.app" 200 190 --hide-extension "RustDesk.app" --window-size 800 400 --app-drop-link 600 185 "$DMG" "$APP"
+
+log "Done: $DMG"
