@@ -41,16 +41,16 @@ secrets. Because the identity does not change between builds, macOS keeps the
 Screen Recording, Accessibility, Input Monitoring and Local Network grants
 after an update. Without the secrets the workflow falls back to ad-hoc signing.
 
-### Cirrus CI (free macOS arm64 runner)
+### Codemagic (free macOS M2 runner)
 
-`.cirrus.yml` runs the same build on a Cirrus CI Apple Silicon macOS VM
-(`ghcr.io/cirruslabs/macos-sequoia-xcode:latest`) by calling
+`codemagic.yaml` runs the same build on a Codemagic Mac mini M2 by calling
 `scripts/build-macos-fork.sh` — GitHub-hosted macOS arm64 runners are often
-queued on capacity.
+queued on capacity. The free plan includes 250 macOS M2 minutes per month and a
+120-minute build limit.
 
-Setup: install the Cirrus CI GitHub App on the repository, then add the
-`MACOS_SIGNING_P12` and `MACOS_SIGNING_P12_PASSWORD` encrypted environment
-variables in the Cirrus CI repository settings. The artifact is
+Setup: sign in at https://codemagic.io with GitHub, add `lbrsilva/rustdesk` and
+select the `codemagic.yaml` configuration, then add `MACOS_SIGNING_P12` and
+`MACOS_SIGNING_P12_PASSWORD` as secure environment variables. The artifact is
 `rustdesk-1.5.5-aarch64.dmg`. The script can also be run locally on an Apple
 Silicon Mac (reads the same environment variables; falls back to ad-hoc signing
 when `MACOS_SIGNING_P12` is unset).

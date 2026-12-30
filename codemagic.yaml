@@ -1,0 +1,28 @@
+workflows:
+  macos-arm64:
+    name: macOS arm64
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      cocoapods: default
+      vars:
+        VERSION: "1.5.5"
+        MAC_RUST_VERSION: "1.81"
+        FLUTTER_MACOS_ARM_VERSION: "3.44.9"
+        VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+        BRIDGE_RUST_VERSION: "1.75"
+        BRIDGE_CODEGEN_VERSION: "1.80.1"
+        BRIDGE_CARGO_EXPAND_VERSION: "1.0.95"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: luka
+          include: true
+          source: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Build and sign DMG
+        script: bash scripts/build-macos-fork.sh
+    artifacts:
+      - rustdesk-*.dmg
