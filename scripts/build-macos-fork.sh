@@ -47,6 +47,20 @@ fi
 DMG="rustdesk-${VERSION}-aarch64.dmg"
 log "Version $VERSION${TAG:+ (tag $TAG)}"
 
+if [ -n "${MACOS_SIGNING_P12:-}" ]; then
+  [ -n "${MACOS_SIGNING_P12_PASSWORD:-}" ] || die "MACOS_SIGNING_P12_PASSWORD not set"
+  p12_b64="$(printf '%s' "$MACOS_SIGNING_P12" | tr -d '[:space:]')"
+  p12_pass="$(printf '%s' "$MACOS_SIGNING_P12_PASSWORD" | tr -d '[:space:]')"
+  chk_dir="$(mktemp -d)"
+  printf '%s' "$p12_b64" | openssl base64 -d -A -out "$chk_dir/signing.p12"
+  if ! openssl pkcs12 -in "$chk_dir/signing.p12" -noout -passin "pass:$p12_pass" 2>/dev/null; then
+    rm -rf "$chk_dir"
+    die "MACOS_SIGNING_P12_PASSWORD does not match MACOS_SIGNING_P12"
+  fi
+  rm -rf "$chk_dir"
+  log "Signing secrets validated"
+fi
+
 log "Installing build tools"
 brew install pkg-config gnu-sed cmake ninja
 if ! command -v pod >/dev/null 2>&1; then
@@ -141,7 +155,6 @@ if [ -z "${MACOS_SIGNING_P12:-}" ]; then
   codesign --force --deep --sign - "$APP"
 else
   [ -n "${MACOS_SIGNING_P12_PASSWORD:-}" ] || die "MACOS_SIGNING_P12_PASSWORD not set"
-  local p12_b64 p12_pass
   p12_b64="$(printf '%s' "$MACOS_SIGNING_P12" | tr -d '[:space:]')"
   p12_pass="$(printf '%s' "$MACOS_SIGNING_P12_PASSWORD" | tr -d '[:space:]')"
   WORK_DIR="$(mktemp -d)"
