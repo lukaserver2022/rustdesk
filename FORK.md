@@ -48,9 +48,30 @@ after an update. Without the secrets the workflow falls back to ad-hoc signing.
 queued on capacity. The free plan includes 250 macOS M2 minutes per month and a
 120-minute build limit.
 
+The workflow triggers on tags matching `v*` (for example `v1.5.5-luka2`) and
+publishes `rustdesk-1.5.5-aarch64.dmg` to a GitHub Release for that tag. To cut
+a release:
+
+```bash
+git tag v1.5.5-luka2
+git push origin v1.5.5-luka2
+```
+
+Install link: `https://github.com/lbrsilva/rustdesk/releases/latest` (or
+`.../releases/download/v1.5.5-luka2/rustdesk-1.5.5-aarch64.dmg`). Bump
+`VERSION` in `codemagic.yaml` (and in `.github/workflows/build-macos-fork.yml`)
+when the RustDesk version changes.
+
 Setup: sign in at https://codemagic.io with GitHub, add `lbrsilva/rustdesk` and
-select the `codemagic.yaml` configuration, then add `MACOS_SIGNING_P12` and
-`MACOS_SIGNING_P12_PASSWORD` as secure environment variables. The artifact is
-`rustdesk-1.5.5-aarch64.dmg`. The script can also be run locally on an Apple
-Silicon Mac (reads the same environment variables; falls back to ad-hoc signing
-when `MACOS_SIGNING_P12` is unset).
+select the `codemagic.yaml` configuration, then add these secure environment
+variables:
+
+- `MACOS_SIGNING_P12` — base64 of the signing identity `.p12`
+- `MACOS_SIGNING_P12_PASSWORD` — its password
+- `GH_TOKEN` — GitHub token with Contents read/write on `lbrsilva/rustdesk`
+  (used by `gh release` to publish the DMG)
+
+The script can also be run locally on an Apple Silicon Mac (reads the same
+environment variables; falls back to ad-hoc signing when `MACOS_SIGNING_P12` is
+unset). The GitHub Actions macOS workflow is manual (`workflow_dispatch`) and
+serves as a fallback.
