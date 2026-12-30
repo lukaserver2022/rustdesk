@@ -50,6 +50,83 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   var watchIsCanRecordAudio = false;
   Timer? _updateTimer;
   bool isCardClosed = false;
+  bool _forkUpdating = false;
+  String _forkAvailableTag = '';
+  int _forkStatusTick = 0;
+
+  String get _forkUpdaterSupportDir =>
+      '${Platform.environment['HOME']}/Library/Application Support/RustDeskForkUpdater';
+
+  Map<String, String> _forkUpdateStatus() {
+    final result = <String, String>{};
+    try {
+      final f = File('$_forkUpdaterSupportDir/status');
+      if (!f.existsSync()) return result;
+      for (final line in f.readAsLinesSync()) {
+        final i = line.indexOf('=');
+        if (i > 0) result[line.substring(0, i)] = line.substring(i + 1);
+      }
+    } catch (_) {}
+    return result;
+  }
+
+  String _forkUpdateAvailableTag() {
+    final st = _forkUpdateStatus();
+    if (st['update_available'] == 'yes') return st['latest'] ?? '';
+    return '';
+  }
+
+  String get _forkUpdaterScript {
+    final installed = '$_forkUpdaterSupportDir/rustdesk-fork-updater.sh';
+    if (File(installed).existsSync()) return installed;
+    final exeDir = File(Platform.resolvedExecutable).parent;
+    final bundled =
+        '${exeDir.parent.path}/Resources/rustdesk-fork-updater.sh';
+    if (File(bundled).existsSync()) return bundled;
+    return installed;
+  }
+
+  Future<void> _installForkUpdate() async {
+    if (_forkUpdating) return;
+    final script = _forkUpdaterScript;
+    if (!File(script).existsSync()) {
+      gFFI.dialogManager.show((setState, close, context) {
+        return CustomAlertDialog(
+            title: const Text('RustDesk fork updater'),
+            content: const SelectableText(
+                'Updater helper not installed. Run scripts/macos-updater/install.sh from the rustdesk repo.'),
+            actions: [dialogButton('OK', onPressed: close)]);
+      });
+      return;
+    }
+    setState(() => _forkUpdating = true);
+    String output;
+    int code;
+    try {
+      final res =
+          await Process.run('/bin/bash', [script, 'install'], runInShell: false);
+      code = res.exitCode;
+      output = '${res.stdout}${res.stderr}'.trim();
+    } catch (e) {
+      code = -1;
+      output = e.toString();
+    }
+    if (!mounted) return;
+    setState(() {
+      _forkUpdating = false;
+      _forkAvailableTag = _forkUpdateAvailableTag();
+    });
+    gFFI.dialogManager.show((setState, close, context) {
+      return CustomAlertDialog(
+          title: const Text('RustDesk fork updater'),
+          content: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320, maxWidth: 560),
+              child: SingleChildScrollView(
+                  child: SelectableText(
+                      output.isEmpty ? 'exit code $code' : output))),
+          actions: [dialogButton('OK', onPressed: close)]);
+    });
+  }
 
   final RxBool _editHover = false.obs;
   final RxBool _block = false.obs;
@@ -440,7 +517,20 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         await start_service(true);
       });
     }
-    if (!bind.isCustomClient() &&
+    if (isMacOS && !bind.isCustomClient() && !isCardClosed) {
+      if (_forkAvailableTag.isNotEmpty) {
+        final installed = _forkUpdateStatus()['installed'] ?? '';
+        return buildInstallCard(
+            'Fork update',
+            'RustDesk fork update available: $_forkAvailableTag'
+                '${installed.isEmpty ? '' : ' (installed: $installed)'}.',
+            _forkUpdating ? 'Updating...' : 'Update',
+            _forkUpdating ? () {} : () => _installForkUpdate(),
+            closeButton: true);
+      }
+    }
+    if (!isMacOS &&
+        !bind.isCustomClient() &&
         updateUrl.isNotEmpty &&
         !isCardClosed &&
         bind.mainUriPrefixSync().contains('rustdesk')) {
@@ -717,7 +807,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
+    if (isMacOS) {
+      _forkAvailableTag = _forkUpdateAvailableTag();
+    }
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
+      if (isMacOS && (++_forkStatusTick % 60 == 0)) {
+        final tag = _forkUpdateAvailableTag();
+        if (tag != _forkAvailableTag) {
+          setState(() => _forkAvailableTag = tag);
+        }
+      }
       await gFFI.serverModel.fetchID();
       final error = await bind.mainGetError();
       if (systemError != error) {

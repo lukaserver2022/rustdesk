@@ -3,7 +3,7 @@
 # Mirrors the build-macos-arm64 job in .github/workflows/build-macos-fork.yml.
 set -euo pipefail
 
-VERSION="${VERSION:-1.5.5}"
+VERSION="${VERSION:-}"
 MAC_RUST_VERSION="${MAC_RUST_VERSION:-1.81}"
 FLUTTER_VERSION="${FLUTTER_MACOS_ARM_VERSION:-3.44.9}"
 VCPKG_COMMIT_ID="${VCPKG_COMMIT_ID:-9e593bb18ea69cc5095e012465dcd675a822ed0d}"
@@ -15,7 +15,6 @@ SIGN_IDENTITY="${SIGN_IDENTITY:-RustDesk Fork Signer}"
 APP="flutter/build/macos/Build/Products/Release/RustDesk.app"
 FLUTTER_DIR="${FLUTTER_DIR:-$HOME/flutter}"
 VCPKG_DIR="${VCPKG_DIR:-$HOME/vcpkg}"
-DMG="rustdesk-${VERSION}-aarch64.dmg"
 
 export HOMEBREW_NO_AUTO_UPDATE=1
 export HOMEBREW_NO_INSTALL_CLEANUP=1
@@ -34,6 +33,19 @@ run_root() {
 [ "$(uname -s)" = "Darwin" ] || die "macOS only"
 [ "$(uname -m)" = "arm64" ] || die "arm64 only"
 cd "$(git rev-parse --show-toplevel)"
+
+TAG="${CM_TAG:-$(git describe --tags --exact-match 2>/dev/null || true)}"
+if [ -z "$VERSION" ]; then
+  if [ -n "$TAG" ]; then
+    VERSION="${TAG#v}"
+    VERSION="${VERSION%%-*}"
+  else
+    VERSION="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
+  fi
+fi
+[ -n "$VERSION" ] || die "could not determine VERSION"
+DMG="rustdesk-${VERSION}-aarch64.dmg"
+log "Version $VERSION${TAG:+ (tag $TAG)}"
 
 log "Installing build tools"
 brew install create-dmg pkg-config gnu-sed cmake ninja
@@ -104,6 +116,14 @@ sed -i -e "s/osx_minimum_system_version = \"[0-9]*.[0-9]*\"/osx_minimum_system_v
 sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_VERSION};/" flutter/macos/Runner.xcodeproj/project.pbxproj || true
 export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS_VERSION"
 ./build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit
+
+if [ -n "$TAG" ]; then
+  /usr/libexec/PlistBuddy -c "Add :RustDeskForkTag string $TAG" "$APP/Contents/Info.plist" 2>/dev/null || \
+    /usr/libexec/PlistBuddy -c "Set :RustDeskForkTag $TAG" "$APP/Contents/Info.plist"
+fi
+if [ -f scripts/macos-updater/rustdesk-fork-updater.sh ]; then
+  install -m 755 scripts/macos-updater/rustdesk-fork-updater.sh "$APP/Contents/Resources/rustdesk-fork-updater.sh"
+fi
 
 log "Signing app bundle"
 if [ -z "${MACOS_SIGNING_P12:-}" ]; then

@@ -75,3 +75,38 @@ The script can also be run locally on an Apple Silicon Mac (reads the same
 environment variables; falls back to ad-hoc signing when `MACOS_SIGNING_P12` is
 unset). The GitHub Actions macOS workflow is manual (`workflow_dispatch`) and
 serves as a fallback.
+
+Each tag build derives the version from the tag, embeds `RustDeskForkTag` in
+`Contents/Info.plist` and bundles the updater script in
+`Contents/Resources/rustdesk-fork-updater.sh`.
+
+## Auto updater
+
+`scripts/macos-updater/rustdesk-fork-updater.sh` checks
+`/releases/latest` on GitHub for a newer `vX.Y.Z-lukaN` tag, downloads the
+`rustdesk-<version>-aarch64.dmg`, verifies the GitHub asset sha256 and the
+`RustDesk Fork Signer` certificate fingerprint
+(`E2:F5:78:6A:84:6D:6D:67:13:7A:71:B7:86:CC:EE:7D:86:00:78:2C:FD:96:12:8F:22:FA:4E:70:43:CA:FD:D9`),
+replaces `/Applications/RustDesk.app` and restarts
+`com.carriez.RustDesk_server`. Status is written to
+`~/Library/Application Support/RustDeskForkUpdater/status`.
+
+Install the helper and the 15-minute LaunchAgent:
+
+```bash
+bash scripts/macos-updater/install.sh
+```
+
+The app's home page shows a **Fork update** card when the status file reports a
+newer release; its **Update** button runs the same helper synchronously and
+shows the output. The upstream update card is hidden on macOS so the official
+app can never overwrite the fork build. Uninstall the agent with
+`bash ~/Library/Application\ Support/RustDeskForkUpdater/install.sh uninstall`.
+
+## Release from upstream
+
+The **Release fork** workflow (`.github/workflows/release-fork.yml`, manual
+`workflow_dispatch`) rebases `luka` onto `rustdesk/master`, reads the upstream
+version from `Cargo.toml` and pushes the next `vX.Y.Z-lukaN` tag, which triggers
+Codemagic and the GitHub Release. It requires a `RELEASE_TOKEN` repository
+secret (fine-grained PAT with Contents read/write).

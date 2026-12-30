@@ -1,0 +1,66 @@
+name: Release fork
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-fork
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout luka
+        uses: actions/checkout@v4
+        with:
+          ref: luka
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: Require RELEASE_TOKEN
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::error::Set the RELEASE_TOKEN repository secret (fine-grained PAT with contents: write) so the tag push triggers Codemagic"
+            exit 1
+          fi
+
+      - name: Rebase luka onto upstream master
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898288+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/rustdesk/rustdesk.git
+          git fetch upstream master
+          git rebase upstream/master
+
+      - name: Compute next tag
+        id: tag
+        run: |
+          VERSION="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not read version from Cargo.toml"
+            exit 1
+          fi
+          MAX=0
+          for t in $(git tag -l "v${VERSION}-luka*"); do
+            num="${t##*-luka}"
+            case "$num" in ''|*[!0-9]*) continue ;; esac
+            if [ "$num" -gt "$MAX" ]; then MAX="$num"; fi
+          done
+          TAG="v${VERSION}-luka$((MAX + 1))"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Releasing $TAG (upstream version $VERSION, previous luka$MAX)"
+
+      - name: Push luka and release tag
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          git push --force-with-lease origin luka
+          git tag "$TAG"
+          git push origin "$TAG"
