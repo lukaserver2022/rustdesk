@@ -1,10 +1,10 @@
 #!/bin/bash
-# Checks GitHub Releases of the lbrsilva/rustdesk fork and installs the newest
+# Checks GitHub Releases of the lukaserver2022/rustdesk fork and installs the newest
 # signed DMG on Apple Silicon. Used by the app's Update button and by a
 # LaunchAgent that runs every 15 minutes.
 set -euo pipefail
 
-REPO="${RUSTDESK_FORK_REPO:-lbrsilva/rustdesk}"
+REPO="${RUSTDESK_FORK_REPO:-lukaserver2022/rustdesk}"
 APP="${RUSTDESK_APP:-/Applications/RustDesk.app}"
 APPLICATIONS_DIR="$(dirname "$APP")"
 APP_NAME="$(basename "$APP")"

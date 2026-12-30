@@ -39,9 +39,9 @@ workflows:
           VERSION="${TAG#v}"
           VERSION="${VERSION%%-*}"
           command -v gh >/dev/null 2>&1 || brew install gh
-          gh release view "$TAG" -R lbrsilva/rustdesk >/dev/null 2>&1 || \
-            gh release create "$TAG" -R lbrsilva/rustdesk --verify-tag \
+          gh release view "$TAG" -R lukaserver2022/rustdesk >/dev/null 2>&1 || \
+            gh release create "$TAG" -R lukaserver2022/rustdesk --verify-tag \
               --title "RustDesk $VERSION $TAG" --generate-notes
-          gh release upload "$TAG" "rustdesk-${VERSION}-aarch64.dmg" -R lbrsilva/rustdesk --clobber
+          gh release upload "$TAG" "rustdesk-${VERSION}-aarch64.dmg" -R lukaserver2022/rustdesk --clobber
     artifacts:
       - rustdesk-*.dmg

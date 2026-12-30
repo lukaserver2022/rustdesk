@@ -1,4 +1,4 @@
-# lbrsilva/rustdesk fork
+# lukaserver2022/rustdesk fork
 
 Custom branch: `luka` (upstream `master` + our patches).
 
@@ -61,16 +61,16 @@ git tag v1.5.6-luka
 git push origin v1.5.6-luka
 ```
 
-Install link: `https://github.com/lbrsilva/rustdesk/releases/latest` (or
+Install link: `https://github.com/lukaserver2022/rustdesk/releases/latest` (or
 `.../releases/download/v1.5.6-luka/rustdesk-1.5.6-aarch64.dmg`).
 
-Setup: sign in at https://codemagic.io with GitHub, add `lbrsilva/rustdesk` and
+Setup: sign in at https://codemagic.io with GitHub, add `lukaserver2022/rustdesk` and
 select the `codemagic.yaml` configuration, then add these secure environment
 variables:
 
 - `MACOS_SIGNING_P12` — base64 of the signing identity `.p12`
 - `MACOS_SIGNING_P12_PASSWORD` — its password
-- `GH_TOKEN` — GitHub token with Contents read/write on `lbrsilva/rustdesk`
+- `GH_TOKEN` — GitHub token with Contents read/write on `lukaserver2022/rustdesk`
   (used by `gh release` to publish the DMG)
 
 The script can also be run locally on an Apple Silicon Mac (reads the same
