@@ -120,6 +120,7 @@ fi
 sed -i -e "s/MACOSX_DEPLOYMENT_TARGET\=[0-9]*.[0-9]*/MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}/" build.py || true
 sed -i -e "s/platform :osx, '.*'/platform :osx, '${MIN_MACOS_VERSION}'/" flutter/macos/Podfile || true
 MIN_MACOS_VERSION="$MIN_MACOS_VERSION" perl -0pi -e 'BEGIN { $min = $ENV{"MIN_MACOS_VERSION"}; } s/(flutter_additional_macos_build_settings\(target\)\n)/$1    target.build_configurations.each do |config|\n      config.build_settings["MACOSX_DEPLOYMENT_TARGET"] = "$min"\n    end\n/ if !/MACOSX_DEPLOYMENT_TARGET/;' flutter/macos/Podfile
+flutter precache --macos
 (cd flutter/macos && pod install)
 sed -i -e "s/osx_minimum_system_version = \"[0-9]*.[0-9]*\"/osx_minimum_system_version = \"${MIN_MACOS_VERSION}\"/" Cargo.toml || true
 sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_VERSION};/" flutter/macos/Runner.xcodeproj/project.pbxproj || true
