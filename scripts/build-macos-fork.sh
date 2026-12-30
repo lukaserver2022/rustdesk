@@ -48,7 +48,7 @@ DMG="rustdesk-${VERSION}-aarch64.dmg"
 log "Version $VERSION${TAG:+ (tag $TAG)}"
 
 log "Installing build tools"
-brew install create-dmg pkg-config gnu-sed cmake ninja
+brew install pkg-config gnu-sed cmake ninja
 if ! command -v pod >/dev/null 2>&1; then
   brew install cocoapods
 fi
@@ -160,12 +160,12 @@ codesign --verify --deep --strict "$APP"
 codesign -d -r - "$APP"
 
 log "Creating $DMG"
-CREATE_DMG="$(command -v create-dmg)"
-if readlink -f "$CREATE_DMG" >/dev/null 2>&1; then
-  CREATE_DMG="$(readlink -f "$CREATE_DMG")"
-fi
-sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG" || true
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/rustdesk-dmg.XXXXXX")"
+ditto "$APP" "$STAGE/RustDesk.app"
+ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-create-dmg --icon "RustDesk.app" 200 190 --hide-extension "RustDesk.app" --window-size 800 400 --app-drop-link 600 185 "$DMG" "$APP"
+hdiutil create -quiet -volname "RustDesk" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+rm -rf "$STAGE"
+[ -f "$DMG" ] || die "could not create $DMG"
 
 log "Done: $DMG"
