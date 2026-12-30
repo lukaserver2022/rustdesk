@@ -141,16 +141,22 @@ if [ -z "${MACOS_SIGNING_P12:-}" ]; then
   codesign --force --deep --sign - "$APP"
 else
   [ -n "${MACOS_SIGNING_P12_PASSWORD:-}" ] || die "MACOS_SIGNING_P12_PASSWORD not set"
+  local p12_b64 p12_pass
+  p12_b64="$(printf '%s' "$MACOS_SIGNING_P12" | tr -d '[:space:]')"
+  p12_pass="$(printf '%s' "$MACOS_SIGNING_P12_PASSWORD" | tr -d '[:space:]')"
   WORK_DIR="$(mktemp -d)"
   KEYCHAIN="$WORK_DIR/signing.keychain-db"
   KC_PASS="$(openssl rand -hex 24)"
-  printf '%s' "$MACOS_SIGNING_P12" | openssl base64 -d -A -out "$WORK_DIR/signing.p12"
+  printf '%s' "$p12_b64" | openssl base64 -d -A -out "$WORK_DIR/signing.p12"
+  if ! openssl pkcs12 -in "$WORK_DIR/signing.p12" -noout -passin "pass:$p12_pass" 2>/dev/null; then
+    die "MACOS_SIGNING_P12_PASSWORD does not match MACOS_SIGNING_P12"
+  fi
   security create-keychain -p "$KC_PASS" "$KEYCHAIN"
   security set-keychain-settings -lut 21600 "$KEYCHAIN"
   security unlock-keychain -p "$KC_PASS" "$KEYCHAIN"
-  security import "$WORK_DIR/signing.p12" -k "$KEYCHAIN" -P "$MACOS_SIGNING_P12_PASSWORD" -T /usr/bin/codesign -A
+  security import "$WORK_DIR/signing.p12" -k "$KEYCHAIN" -P "$p12_pass" -T /usr/bin/codesign -A
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KEYCHAIN" >/dev/null
-  openssl pkcs12 -in "$WORK_DIR/signing.p12" -clcerts -nokeys -passin "pass:$MACOS_SIGNING_P12_PASSWORD" -out "$WORK_DIR/cert.pem"
+  openssl pkcs12 -in "$WORK_DIR/signing.p12" -clcerts -nokeys -passin "pass:$p12_pass" -out "$WORK_DIR/cert.pem"
   run_root security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$WORK_DIR/cert.pem"
   security find-identity -v -p codesigning "$KEYCHAIN"
   rm -f "$WORK_DIR/signing.p12" "$WORK_DIR/cert.pem"
