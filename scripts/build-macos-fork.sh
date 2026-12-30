@@ -30,6 +30,41 @@ run_root() {
   fi
 }
 
+preflight_signing() {
+  local work keychain kc_pass dr dummy
+  work="$(mktemp -d)"
+  keychain="$work/signing.keychain-db"
+  kc_pass="$(openssl rand -hex 24)"
+  printf '%s' "$p12_b64" | openssl base64 -d -A -out "$work/signing.p12"
+  openssl pkcs12 -in "$work/signing.p12" -noout -passin "pass:$p12_pass" 2>/dev/null \
+    || { rm -rf "$work"; die "MACOS_SIGNING_P12_PASSWORD does not match MACOS_SIGNING_P12"; }
+  openssl pkcs12 -in "$work/signing.p12" -clcerts -nokeys -passin "pass:$p12_pass" -out "$work/cert.pem" 2>/dev/null \
+    || { rm -rf "$work"; die "could not read certificate from MACOS_SIGNING_P12"; }
+  security create-keychain -p "$kc_pass" "$keychain" \
+    || { rm -rf "$work"; die "security create-keychain failed"; }
+  security set-keychain-settings -lut 21600 "$keychain" >/dev/null 2>&1 || true
+  security unlock-keychain -p "$kc_pass" "$keychain" \
+    || { rm -rf "$work"; die "security unlock-keychain failed"; }
+  security import "$work/signing.p12" -k "$keychain" -P "$p12_pass" -T /usr/bin/codesign -A \
+    || { rm -rf "$work"; die "security import failed"; }
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pass" "$keychain" >/dev/null 2>&1 || true
+  run_root security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$work/cert.pem" \
+    || { rm -rf "$work"; die "could not trust signing certificate (sudo/trust failed)"; }
+  security find-identity -v -p codesigning "$keychain" | grep -F "$SIGN_IDENTITY" >/dev/null \
+    || { rm -rf "$work"; die "signing identity not valid after import"; }
+  dummy="$work/dummy"
+  cp /usr/bin/true "$dummy"
+  codesign --force --sign "$SIGN_IDENTITY" --keychain "$keychain" "$dummy" \
+    || { rm -rf "$work"; die "codesign preflight failed"; }
+  dr="$(codesign -d -r - "$dummy" 2>&1 | tail -n 1 || true)"
+  case "$dr" in
+    *certificate*) ;;
+    *) rm -rf "$work"; die "preflight unexpected requirement: $dr" ;;
+  esac
+  rm -rf "$work"
+  log "Signing preflight ok"
+}
+
 [ "$(uname -s)" = "Darwin" ] || die "macOS only"
 [ "$(uname -m)" = "arm64" ] || die "arm64 only"
 cd "$(git rev-parse --show-toplevel)"
@@ -51,14 +86,7 @@ if [ -n "${MACOS_SIGNING_P12:-}" ]; then
   [ -n "${MACOS_SIGNING_P12_PASSWORD:-}" ] || die "MACOS_SIGNING_P12_PASSWORD not set"
   p12_b64="$(printf '%s' "$MACOS_SIGNING_P12" | tr -d '[:space:]')"
   p12_pass="$(printf '%s' "$MACOS_SIGNING_P12_PASSWORD" | tr -d '[:space:]')"
-  chk_dir="$(mktemp -d)"
-  printf '%s' "$p12_b64" | openssl base64 -d -A -out "$chk_dir/signing.p12"
-  if ! openssl pkcs12 -in "$chk_dir/signing.p12" -noout -passin "pass:$p12_pass" 2>/dev/null; then
-    rm -rf "$chk_dir"
-    die "MACOS_SIGNING_P12_PASSWORD does not match MACOS_SIGNING_P12"
-  fi
-  rm -rf "$chk_dir"
-  log "Signing secrets validated"
+  preflight_signing
 fi
 
 log "Installing build tools"
