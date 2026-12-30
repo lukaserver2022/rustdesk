@@ -139,7 +139,7 @@ install_latest() {
   dmg="$work/$ASSET_NAME"
   mnt="$work/mnt"
   mkdir -p "$mnt"
-  trap 'hdiutil detach "$mnt" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+  trap "hdiutil detach '$mnt' >/dev/null 2>&1 || true; rm -rf '$work'" EXIT
 
   log "downloading $ASSET_NAME from $LATEST_TAG"
   curl -fsSL --retry 3 --connect-timeout 15 -o "$dmg" "$ASSET_URL" || die "download failed"
